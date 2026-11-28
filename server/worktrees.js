@@ -2,10 +2,11 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import { paths } from "./store.js";
+import { scrubbedEnv } from "./studio.js";
 
 function git(cwd, args) {
   return new Promise((resolve) => {
-    const child = spawn("git", args, { cwd, windowsHide: true });
+    const child = spawn("git", args, { cwd, windowsHide: true, env: scrubbedEnv() });
     let out = "";
     const take = (buf) => {
       if (out.length < 20000) out += buf.toString();

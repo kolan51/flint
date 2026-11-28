@@ -587,7 +587,7 @@ if (walkRoot) {
       keys: "<span><kbd>Enter</kbd> Send</span><span><kbd>Ctrl</kbd><kbd>K</kbd> Commands</span><span><kbd>Ctrl</kbd><kbd>I</kbd> Edit the selection</span>",
       text: "Agent mode can edit files and run commands. Plan mode can only read. A command waits until you press Run, Allow this, or Allow always. Stop ends the turn.",
       frame: `${bar("Qwen3 8B", "")}
-        <div class="fbody">
+        <div class="fbody send-job">
           <aside class="fside">
             <p class="fk">Agents</p>
             <button type="button" class="fagent on" data-wagent="Senior"><span class="fface" style="--c:#f4b860">🦊</span><span><b>Senior</b><small class="doing">Waiting on 2 workers</small></span></button>
@@ -602,8 +602,8 @@ if (walkRoot) {
               <div class="fbubble agent" style="--agent:#f4b860">
                 <div class="fwho"><span class="fface" style="--c:#f4b860">🦊</span><b>Senior</b></div>
                 <div class="fcrew">
-                  <div class="frow-crew" style="--c:#7ec8c8"><span class="fface" style="--c:#7ec8c8">🐢</span><span><b>Worker 1</b><small>Editing calculator.py</small><em>Raise on divide by zero.</em><button type="button" class="ffile-chip" data-wfile="calculator.py">calculator.py</button></span></div>
-                  <div class="frow-crew" style="--c:#e07a5f"><span class="fface" style="--c:#e07a5f">🐙</span><span><b>Worker 2</b><small>Reading the tests</small><em>Add the zero case.</em><button type="button" class="ffile-chip" data-wfile="test_calculator.py">test_calculator.py</button></span></div>
+                  <div class="frow-crew" style="--c:#7ec8c8"><span class="fface" style="--c:#7ec8c8">🐢</span><span><b>Worker 1</b><small>Editing calculator.py</small><em>Raise on divide by zero.</em></span><button type="button" class="ffile-chip" data-wfile="calculator.py">calculator.py</button></div>
+                  <div class="frow-crew" style="--c:#e07a5f"><span class="fface" style="--c:#e07a5f">🐙</span><span><b>Worker 2</b><small>Reading the tests</small><em>Add the zero case.</em></span><button type="button" class="ffile-chip" data-wfile="test_calculator.py">test_calculator.py</button></div>
                 </div>
                 <div class="fcmd"><code>python -m unittest</code><span class="fcmd-actions"><button type="button" data-wact="run">Run</button><button type="button" data-wact="always">Allow always</button><button type="button" data-wact="skip">Skip</button></span></div>
               </div>

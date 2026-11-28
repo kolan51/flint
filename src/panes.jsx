@@ -1,7 +1,7 @@
 import React, { createContext, useContext, useEffect, useMemo, useState } from "react";
 
 const KEY = "flint.panes";
-const DEFAULTS = { left: 248, right: 380, dock: 240, preview: 42, agents: 280 };
+const DEFAULTS = { left: 248, right: 380, dock: 320, preview: 42, agents: 280 };
 const LIMITS = {
   left: [150, 520],
   right: [200, 720],

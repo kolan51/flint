@@ -14,6 +14,31 @@ export function resolveSafe(root, rel = "") {
   return target;
 }
 
+export async function resolveSafeAsync(root, rel = "") {
+  const target = resolveSafe(root, rel);
+  const realRoot = await fs.realpath(root);
+  let dir = target;
+  const trail = [];
+  let resolved;
+  for (;;) {
+    try {
+      resolved = await fs.realpath(dir);
+      break;
+    } catch {
+      const parent = path.dirname(dir);
+      if (parent === dir) throw new Error("Path escapes the workspace (symlink)");
+      trail.unshift(dir.slice(parent.length + 1));
+      dir = parent;
+    }
+  }
+  const real = trail.length ? path.join(resolved, ...trail) : resolved;
+  const lower = (value) => value.toLowerCase();
+  if (lower(real) !== lower(realRoot) && !lower(real).startsWith(`${lower(realRoot)}${path.sep}`)) {
+    throw new Error("Path escapes the workspace (symlink)");
+  }
+  return real;
+}
+
 export async function listTree(root, rel = "", depth = 0, maxDepth = 4) {
   const dir = resolveSafe(root, rel);
   let entries = [];
@@ -47,14 +72,14 @@ export async function listTree(root, rel = "", depth = 0, maxDepth = 4) {
 }
 
 export async function readFile(root, rel) {
-  const file = resolveSafe(root, rel);
+  const file = await resolveSafeAsync(root, rel);
   const stat = await fs.stat(file);
   if (stat.size > 1_500_000) throw new Error("File is too large to open in the editor");
   return fs.readFile(file, "utf8");
 }
 
 export async function writeFile(root, rel, content) {
-  const file = resolveSafe(root, rel);
+  const file = await resolveSafeAsync(root, rel);
   await fs.mkdir(path.dirname(file), { recursive: true });
   if (Buffer.isBuffer(content)) {
     await fs.writeFile(file, content);
@@ -65,24 +90,26 @@ export async function writeFile(root, rel, content) {
 }
 
 export async function renamePath(root, from, to) {
-  const source = resolveSafe(root, from);
-  const target = resolveSafe(root, to);
-  if (source === path.resolve(root) || target === path.resolve(root)) throw new Error("That path is the folder itself.");
+  const source = await resolveSafeAsync(root, from);
+  const target = await resolveSafeAsync(root, to);
+  const realRoot = await fs.realpath(root);
+  if (source === realRoot || target === realRoot) throw new Error("That path is the folder itself.");
   await fs.mkdir(path.dirname(target), { recursive: true });
   await fs.rename(source, target);
   return { from: String(from).replaceAll("\\", "/"), to: String(to).replaceAll("\\", "/") };
 }
 
 export async function deletePath(root, rel) {
-  const target = resolveSafe(root, rel);
-  if (target === path.resolve(root)) throw new Error("Refusing to delete the folder itself.");
+  const target = await resolveSafeAsync(root, rel);
+  const realRoot = await fs.realpath(root);
+  if (target === realRoot) throw new Error("Refusing to delete the folder itself.");
   const stat = await fs.stat(target);
   await fs.rm(target, { recursive: stat.isDirectory(), force: true });
   return { path: String(rel).replaceAll("\\", "/") };
 }
 
 export async function createFile(root, rel, isDir = false) {
-  const target = resolveSafe(root, rel);
+  const target = await resolveSafeAsync(root, rel);
   if (isDir) {
     await fs.mkdir(target, { recursive: true });
     return { path: rel.replaceAll("\\", "/"), type: "dir" };

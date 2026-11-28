@@ -14,16 +14,39 @@ export function normalizeRouting(raw) {
   };
 }
 
+const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "::1"]);
+
+function parseBaseUrl(url) {
+  const raw = String(url || "").trim();
+  if (!raw) return null;
+  const candidates = /^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(raw) ? [raw] : [`http://${raw}`, raw];
+  for (const candidate of candidates) {
+    try {
+      const parsed = new URL(candidate);
+      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") continue;
+      return parsed;
+    } catch {
+      /* try the next candidate */
+    }
+  }
+  return null;
+}
+
+export function isLocalBaseUrl(url) {
+  const parsed = parseBaseUrl(url);
+  if (!parsed) return false;
+  return LOOPBACK_HOSTS.has(parsed.hostname.replace(/^\[|\]$/g, ""));
+}
+
 export function isLocalProvider(provider) {
-  const base = String(provider?.baseUrl || "");
-  return /127\.0\.0\.1|localhost|\[::1\]|::1/i.test(base);
+  return isLocalBaseUrl(provider?.baseUrl);
 }
 
 function agentById(agents, id) {
   return (agents || []).find((item) => item.id === id) || null;
 }
 
-function providerOf(settings, agent) {
+export function providerOf(settings, agent) {
   const id = agent?.provider || settings?.activeProvider || "";
   return settings?.providers?.[id] || null;
 }

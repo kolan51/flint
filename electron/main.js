@@ -18,6 +18,7 @@ const icon = windowIcon();
 
 let mainWindow = null;
 let apiPort = 8787;
+let apiChild = null;
 let dictateJob = null;
 
 const DICTATE_SCRIPT = `
@@ -70,62 +71,57 @@ function preparePackaged() {
   }
 }
 
+async function apiHealthy(port) {
+  try {
+    const res = await fetch(`http://127.0.0.1:${port}/api/health`, { signal: AbortSignal.timeout(800) });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+async function waitForApi(port) {
+  const start = Date.now();
+  while (Date.now() - start < 15000) {
+    if (await apiHealthy(port)) return;
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  }
+  throw new Error("The local API did not start.");
+}
+
 async function ensureApi() {
-  if (app.isPackaged) preparePackaged();
-  const { startServer } = await import("../server/index.js");
   const preferred = Number(process.env.PORT || 8787);
+  if (await apiHealthy(preferred)) {
+    apiPort = preferred;
+    if (!app.isPackaged) console.log("Flint API already running");
+    return;
+  }
+  // Dev uses system Node so the real console (node-pty) matches the binary that was installed.
+  // Electron's own Node cannot load that native module.
+  if (!app.isPackaged) {
+    apiChild = spawn(process.env.FLINT_NODE || "node", ["server/index.js"], {
+      cwd: path.join(here, ".."),
+      env: { ...process.env, PORT: String(preferred) },
+      stdio: "inherit",
+      windowsHide: true,
+    });
+    apiChild.on("exit", () => {
+      apiChild = null;
+    });
+    apiPort = preferred;
+    await waitForApi(preferred);
+    return;
+  }
+  preparePackaged();
+  const { startServer } = await import("../server/index.js");
   try {
     const started = await startServer(preferred);
     apiPort = started.port;
   } catch (err) {
     if (err.code !== "EADDRINUSE") throw err;
-    if (!app.isPackaged) {
-      console.log("Flint API already running");
-      return;
-    }
     const started = await startServer(0);
     apiPort = started.port;
   }
-}
-
-const CORNER = 16;
-
-function roundedRects(width, height, radius) {
-  const r = Math.min(radius, Math.floor(Math.min(width, height) / 2));
-  const rects = [{ x: 0, y: r, width, height: Math.max(0, height - r * 2) }];
-  for (let y = 0; y < r; y += 1) {
-    const dy = r - y - 0.5;
-    const inset = Math.max(0, Math.ceil(r - Math.sqrt(Math.max(0, r * r - dy * dy))));
-    const w = Math.max(0, width - inset * 2);
-    rects.push({ x: inset, y, width: w, height: 1 });
-    rects.push({ x: inset, y: height - 1 - y, width: w, height: 1 });
-  }
-  return rects;
-}
-
-let clipTimer = null;
-
-function clearClip(win) {
-  if (process.platform === "darwin") return;
-  if (!win || win.isDestroyed() || win.isMaximized()) return;
-  clearTimeout(clipTimer);
-  win.setShape([]);
-}
-
-function applyRoundedClip(win) {
-  if (process.platform === "darwin") return;
-  if (!win || win.isDestroyed()) return;
-  if (win.isMaximized()) {
-    win.setShape([]);
-    return;
-  }
-  const [width, height] = win.getSize();
-  win.setShape(roundedRects(width, height, CORNER));
-}
-
-function settleClip(win) {
-  clearTimeout(clipTimer);
-  clipTimer = setTimeout(() => applyRoundedClip(win), 140);
 }
 
 function sendMenu(action) {
@@ -195,29 +191,13 @@ async function createWindow() {
   });
   bindKeys(mainWindow);
   const tellWindow = () => mainWindow?.webContents.send("desktop:window", mainWindow.isMaximized());
-  mainWindow.on("maximize", () => {
-    clearTimeout(clipTimer);
-    mainWindow.setShape([]);
-    tellWindow();
-  });
-  mainWindow.on("unmaximize", () => {
-    settleClip(mainWindow);
-    tellWindow();
-  });
-  mainWindow.on("move", () => clearClip(mainWindow));
-  mainWindow.on("moved", () => settleClip(mainWindow));
-  mainWindow.on("resize", () => clearClip(mainWindow));
-  mainWindow.on("resized", () => settleClip(mainWindow));
+  mainWindow.on("maximize", tellWindow);
+  mainWindow.on("unmaximize", tellWindow);
   const reveal = setTimeout(() => {
     if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.isVisible()) mainWindow.show();
   }, 8000);
   mainWindow.once("ready-to-show", () => {
     clearTimeout(reveal);
-    try {
-      applyRoundedClip(mainWindow);
-    } catch {
-      /* A failed window shape should still leave the window on screen. */
-    }
     mainWindow.show();
   });
 
@@ -367,6 +347,10 @@ app.whenReady().then(async () => {
 app.on("window-all-closed", () => {
   stopDictation();
   if (process.platform !== "darwin") app.quit();
+});
+
+app.on("before-quit", () => {
+  if (apiChild && !apiChild.killed) apiChild.kill();
 });
 
 app.on("activate", () => {

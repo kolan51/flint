@@ -33,7 +33,6 @@ export default function App() {
     mobileView,
     setModal,
     settings,
-    backendStatus,
     workspaceRoot,
   } = useApp();
   const [maximized, setMaximized] = useState(false);
@@ -57,11 +56,9 @@ export default function App() {
 
   const showSplash = !bootError && (!booted || holdSplash);
   const providers = Object.values(settings?.providers || {});
-  const modelLive = backendStatus?.[settings?.activeProvider];
-  const modelOffline = Boolean(modelLive && !modelLive.ok);
   const noModel = providers.length === 0;
   const noFolder = !workspaceRoot;
-  const firstRun = Boolean(settings) && (noModel || modelOffline || noFolder);
+  const firstRun = Boolean(settings) && (noModel || noFolder);
 
   useEffect(() => {
     const node = shellRef.current;
@@ -170,11 +167,10 @@ export default function App() {
       {firstRun && (
         <div className="first-run">
           {noModel && <span>Add the model server you already run, then pick it in the title bar.</span>}
-          {!noModel && modelOffline && <span>The title bar is offline. Start that model server, then pick it again.</span>}
           {noFolder && <span>Open a folder. Agents only read that project.</span>}
           <span className="first-run-actions">
-            {(noModel || modelOffline) && (
-              <button type="button" onClick={() => setModal("settings")}>{noModel ? "Add a model" : "Models"}</button>
+            {noModel && (
+              <button type="button" onClick={() => setModal("settings")}>Add a model</button>
             )}
             {noFolder && <button type="button" onClick={openWorkspaceFolder}>Open folder</button>}
           </span>

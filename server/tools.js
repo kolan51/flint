@@ -353,6 +353,7 @@ export async function runTool(workspace, name, rawArgs, ctx = {}) {
     return `exit ${result.code ?? "?"}\n${tail}`;
   }
   if (name === "web_search") {
+    if (ctx.settings?.routing?.mode === "local_only") throw new Error("Local only is on. Web search is off.");
     const query = args.query || args.q || "";
     noteJournal(workspace, `web search: ${query}`);
     const found = await webSearch(query, ctx.search);
@@ -361,8 +362,9 @@ export async function runTool(workspace, name, rawArgs, ctx = {}) {
     return text;
   }
   if (name === "web_fetch") {
+    if (ctx.settings?.routing?.mode === "local_only") throw new Error("Local only is on. Web fetch is off.");
     noteJournal(workspace, `web fetch: ${args.url || ""}`);
-    return webFetch(args.url || "");
+    return webFetch(args.url || "", { localOnly: false });
   }
   if (name === "git_status") {
     const result = await gitRun(workspace, ["status", "--short"]);

@@ -97,7 +97,7 @@ img, svg { -webkit-user-drag: none; }
   grid-template-rows: var(--bar) minmax(0, 1fr) var(--status);
   background: var(--bg);
   border: 1px solid var(--frame);
-  border-radius: 16px;
+  border-radius: 8px;
   overflow: hidden;
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
 }
@@ -152,7 +152,7 @@ img, svg { -webkit-user-drag: none; }
   width: 100%;
   min-width: 0;
   min-height: var(--bar);
-  padding: 0 10px 0 16px;
+  padding: 0 12px 0 18px;
 }
 .view-switch {
   display: flex;
@@ -2158,8 +2158,9 @@ input[type="checkbox"] {
 .dock-note { margin: 0 0 8px; color: var(--muted); font-size: 12px; }
 .dock-form { display: flex; gap: 8px; }
 .dock-form input { flex: 1; margin: 0; }
-.term-host { flex: 1; min-height: 160px; padding: 4px 8px 8px; }
-.term-host .xterm { height: 100%; }
+.term-host { flex: 1; min-height: 0; padding: 8px 4px 4px; background: var(--inset); }
+.term-host .xterm { height: 100%; padding: 0 8px 8px; }
+.term-host .xterm-viewport { background-color: transparent !important; }
 .review-note { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 8px 10px 10px; border-top: 1px solid var(--line); }
 .review-note textarea, .review-note select {
   width: 100%;
@@ -2226,8 +2227,10 @@ input[type="checkbox"] {
 .diff-line.add { color: #8fce78; }
 .diff-line.del { color: #e09284; }
 .diff-line.meta { color: var(--muted); }
-.shell-bar { display: flex; padding: 8px 10px 0; }
+.shell-bar { display: flex; align-items: center; gap: 8px; padding: 8px 10px 0; }
 .shell-bar select { margin: 0; max-width: 200px; }
+.term-tools { margin-left: auto; display: flex; gap: 6px; flex: none; }
+.term-tools .ghost { margin: 0; }
 .term-log {
   flex: 1;
   min-height: 0;
@@ -2240,6 +2243,12 @@ input[type="checkbox"] {
   line-height: 1.5;
   color: var(--ink);
 }
+.term-log.term-out {
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  overflow: auto;
+  line-height: 1.45;
+}
 .busy-note { font-size: 11px; color: var(--amber); white-space: nowrap; }
 .inline-bar { display: flex; gap: 8px; align-items: center; padding: 8px 10px; border-bottom: 1px solid var(--line); }
 .inline-bar input { flex: 1; margin: 0; }
@@ -2251,7 +2260,7 @@ input[type="checkbox"] {
 .cmd-wait { display: flex; align-items: flex-start; gap: 8px; margin-bottom: 8px; flex-wrap: wrap; }
 .cmd-ask { flex: 1; min-width: 0; }
 .cmd-wait code { display: block; font-family: var(--mono); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cmd-actions { display: flex; gap: 6px; margin-left: auto; flex: none; }
+.cmd-actions { display: flex; gap: 6px; margin-left: auto; flex: none; flex-wrap: wrap; }
 .hunk { display: flex; align-items: center; gap: 8px; padding: 6px 10px; }
 .hunk + .hunk { border-top: 1px solid var(--line); }
 .hunk-line {

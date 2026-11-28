@@ -403,7 +403,9 @@ test("task orchestration assigns a crew and reaches review", async () => {
   const { runTaskOrchestration } = await import("./scheduler.js");
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "flint-orch-"));
   try {
-    await fs.writeFile(path.join(dir, "package.json"), JSON.stringify({ scripts: { test: "node -e \"process.exit(0)\"" } }));
+    await fs.mkdir(path.join(dir, "tests"), { recursive: true });
+    await fs.writeFile(path.join(dir, "tests", "calc.test.js"), "import test from \"node:test\";\nimport assert from \"node:assert/strict\";\ntest(\"divide works\", () => { assert.equal(10 / 2, 5); });\n");
+    await fs.writeFile(path.join(dir, "package.json"), JSON.stringify({ scripts: { test: "node --test" } }));
     const proposed = await proposeTask(dir, {
       request: "Keep the calculator green",
       verification: { checks: [{ id: "unit-tests", name: "Unit tests", command: "npm test", kind: "test" }] },
@@ -452,7 +454,9 @@ test("a flint task cannot complete without verification evidence", async () => {
   const { detectVerification, runVerification } = await import("./verify.js");
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "flint-task-"));
   try {
-    await fs.writeFile(path.join(dir, "package.json"), JSON.stringify({ scripts: { test: "node -e \"process.exit(0)\"" } }));
+    await fs.mkdir(path.join(dir, "tests"), { recursive: true });
+    await fs.writeFile(path.join(dir, "tests", "auth.test.js"), "import test from \"node:test\";\nimport assert from \"node:assert/strict\";\ntest(\"auth exists\", () => { assert.ok(true); });\n");
+    await fs.writeFile(path.join(dir, "package.json"), JSON.stringify({ scripts: { test: "node --test" } }));
     const proposed = await proposeTask(dir, {
       request: "Add user authentication to my application",
       map: "auth.js\n  login()\n",
@@ -469,10 +473,11 @@ test("a flint task cannot complete without verification evidence", async () => {
       checks: proposed.verification.checks,
       allowed: true,
       settings: { commands: { mode: "allow" }, check: { command: "", root: "" } },
+      task: proposed,
     });
     assert.equal(report.failed.length, 0);
     assert.ok(report.passed.length >= 1);
-    await setTaskStatus(dir, proposed.id, "review", { verificationReport: report });
+    await setTaskStatus(dir, proposed.id, "review", { verificationReport: report }, { source: "harness" });
     const done = await setTaskStatus(dir, proposed.id, "completed");
     assert.equal(done.status, "completed");
     assert.equal((await getTask(dir, proposed.id)).status, "completed");

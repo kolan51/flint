@@ -3,6 +3,7 @@ import path from "node:path";
 import { spawn } from "node:child_process";
 import { paths } from "./store.js";
 import { deletePath, readFile, resolveSafe, writeFile } from "./workspace.js";
+import { isLocalBaseUrl } from "./modelRouter.js";
 
 const SKIP = new Set(["node_modules", ".git", "dist", "data", ".venv", "venv", "__pycache__", "build", "coverage"]);
 const TEXT = new Set([
@@ -11,6 +12,21 @@ const TEXT = new Set([
   ".sql", ".xml", ".vue", ".svelte", ".ini", ".cfg",
 ]);
 const NAMES = new Set(["makefile", "dockerfile", "license", "readme", "agents.md"]);
+
+const ENV_ALLOW = new Set([
+  "PATH", "Path", "HOMEPATH", "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA",
+  "TEMP", "TMP", "SystemRoot", "ComSpec", "windir", "PATHEXT", "USERNAME", "USERDOMAIN",
+  "USER", "OS", "SHELL", "LANG", "LC_ALL", "TERM", "NUMBER_OF_PROCESSORS",
+]);
+
+export function scrubbedEnv(extra = {}) {
+  const out = {};
+  for (const [key, value] of Object.entries(process.env)) {
+    if (ENV_ALLOW.has(key) && typeof value === "string") out[key] = value;
+  }
+  for (const [key, value] of Object.entries(extra || {})) out[key] = String(value);
+  return out;
+}
 
 const runs = new Map();
 const order = [];
@@ -173,8 +189,16 @@ async function remember(root, run, rel) {
   return run.files[key];
 }
 
+function assertNotFlintState(rel) {
+  const key = String(rel || "").replaceAll("\\", "/").replace(/^\.\/+/, "");
+  if (key === ".flint" || key.startsWith(".flint/")) {
+    throw new Error("Flint's own state (.flint/) cannot be edited.");
+  }
+}
+
 export async function commitFile(root, run, rel, content, meta = {}) {
   const key = String(rel || "").replaceAll("\\", "/");
+  assertNotFlintState(key);
   const snap = run ? await remember(root, run, key) : { before: "", created: false };
   const written = await writeFile(root, key, content);
   const original = snap.created ? "" : (snap.before ?? "");
@@ -198,6 +222,7 @@ export async function commitFile(root, run, rel, content, meta = {}) {
 
 export async function commitDelete(root, run, rel, meta = {}) {
   const key = String(rel || "").replaceAll("\\", "/");
+  assertNotFlintState(key);
   const snap = run ? await remember(root, run, key) : { before: "", created: false };
   let existed = true;
   try {
@@ -462,7 +487,7 @@ export function startJob(cwd, command) {
   if (!cmd) throw new Error("The command is empty.");
   if (cmd.length > 500) throw new Error("The command is too long.");
   const id = `job_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`;
-  const child = spawn(cmd, { cwd, shell: true, windowsHide: true });
+  const child = spawn(cmd, { cwd, shell: true, windowsHide: true, env: scrubbedEnv() });
   const job = { id, command: cmd, output: "", code: null, done: false, child };
   jobs.set(id, job);
   while (jobs.size > 12) jobs.delete(jobs.keys().next().value);
@@ -488,7 +513,7 @@ export function runCommand(cwd, command, timeoutMs = 25000, onData) {
   if (!cmd) throw new Error("The command is empty.");
   if (cmd.length > 500) throw new Error("The command is too long.");
   return new Promise((resolve) => {
-    const child = spawn(cmd, { cwd, shell: true, windowsHide: true });
+    const child = spawn(cmd, { cwd, shell: true, windowsHide: true, env: scrubbedEnv() });
     let out = "";
     const take = (buf) => {
       const text = buf.toString();
@@ -600,26 +625,43 @@ function clean(value) {
     .trim();
 }
 
-export async function webFetch(target) {
+function hopAllowed(url, localOnly) {
+  if (url.protocol !== "http:" && url.protocol !== "https:") throw new Error("Only http and https pages can be opened.");
+  if (localOnly && !isLocalBaseUrl(url.href)) throw new Error("Local only is on. That address is not loopback.");
+}
+
+export async function webFetch(target, options = {}) {
+  const localOnly = Boolean(options.localOnly);
   let url;
   try {
     url = new URL(String(target || ""));
   } catch {
     throw new Error("That is not a URL.");
   }
-  if (url.protocol !== "http:" && url.protocol !== "https:") throw new Error("Only http and https pages can be opened.");
-  const res = await fetch(url, {
-    redirect: "follow",
-    headers: { "User-Agent": "Flint" },
-    signal: AbortSignal.timeout(12000),
-  });
-  if (!res.ok) throw new Error(`Fetch failed (${res.status}) for ${url.href}`);
-  const type = res.headers.get("content-type") || "";
-  if (/image|audio|video|pdf|octet-stream/i.test(type)) throw new Error("That URL is not a text page.");
-  const buf = Buffer.from(await res.arrayBuffer()).subarray(0, 500_000);
-  const text = htmlToText(buf.toString("utf8")).slice(0, 8000);
-  if (!text) throw new Error("The page had no readable text.");
-  return text;
+  let hops = 0;
+  for (;;) {
+    hopAllowed(url, localOnly);
+    const res = await fetch(url, {
+      redirect: "manual",
+      headers: { "User-Agent": "Flint" },
+      signal: AbortSignal.timeout(12000),
+    });
+    if ([301, 302, 303, 307, 308].includes(res.status)) {
+      const location = res.headers.get("location");
+      if (!location) throw new Error(`Redirect without a Location header from ${url.href}`);
+      hops += 1;
+      if (hops > 5) throw new Error("Too many redirects.");
+      url = new URL(location, url);
+      continue;
+    }
+    if (!res.ok) throw new Error(`Fetch failed (${res.status}) for ${url.href}`);
+    const type = res.headers.get("content-type") || "";
+    if (/image|audio|video|pdf|octet-stream/i.test(type)) throw new Error("That URL is not a text page.");
+    const buf = Buffer.from(await res.arrayBuffer()).subarray(0, 500_000);
+    const text = htmlToText(buf.toString("utf8")).slice(0, 8000);
+    if (!text) throw new Error("The page had no readable text.");
+    return text;
+  }
 }
 
 function htmlToText(html) {
@@ -758,7 +800,7 @@ export function gitRun(cwd, args, timeoutMs = 20000) {
     const child = spawn("git", args, {
       cwd,
       windowsHide: true,
-      env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
+      env: scrubbedEnv({ GIT_TERMINAL_PROMPT: "0" }),
     });
     let out = "";
     const take = (buf) => {

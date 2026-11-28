@@ -34,16 +34,18 @@ import { readProject, saveProject } from "./projects.js";
 import { allowBoot, apiToken, corsOptions, guardApi } from "./security.js";
 import {
   approveTask,
+  canRunTask,
   createTask,
   getTask,
   listTasks,
+  patchTask,
   proposeTask,
+  recoverInterrupted,
   setTaskStatus,
-  updateTask,
 } from "./tasks.js";
 import { detectVerification, runVerification } from "./verify.js";
-import { runTaskOrchestration } from "./scheduler.js";
-import { routeCrew } from "./modelRouter.js";
+import { isTaskRunning, runTaskOrchestration } from "./scheduler.js";
+import { isLocalProvider, routeCrew } from "./modelRouter.js";
 
 const app = express();
 app.use(cors(corsOptions()));
@@ -167,7 +169,15 @@ app.get("/api/backends/status", async (_req, res) => {
   try {
     const settings = await loadSettings();
     const results = await Promise.all(
-      Object.values(settings.providers).map((provider) => probeProvider(getProvider(settings, provider.id)))
+      Object.values(settings.providers).map((provider) => {
+        let clean;
+        try {
+          clean = getProvider(settings, provider.id);
+        } catch (err) {
+          return { id: provider.id, ok: false, error: err.message, models: [] };
+        }
+        return probeProvider(clean).catch((err) => ({ id: provider.id, ok: false, error: err.message, models: [] }));
+      })
     );
     res.json({ backends: results });
   } catch (err) {
@@ -182,6 +192,9 @@ app.post("/api/backends/probe", async (req, res) => {
     const provider = body.baseUrl
       ? { id: body.id || "draft", name: body.name || "Draft", kind: body.kind || "openai", baseUrl: body.baseUrl, apiKey: body.apiKey || "" }
       : getProvider(settings, body.id);
+    if (settings?.routing?.mode === "local_only" && !isLocalProvider(provider)) {
+      return res.status(403).json({ ok: false, error: "Local only is on. That address is not loopback.", models: [] });
+    }
     res.json(await probeProvider(provider));
   } catch (err) {
     res.status(502).json({ ok: false, error: err.message, models: [] });
@@ -734,10 +747,11 @@ app.put("/api/tasks/:id", async (req, res) => {
   try {
     const settings = await loadSettings();
     const workspace = await ensureWorkspace(settings.workspace);
-    const task = await updateTask(workspace, req.params.id, req.body || {});
+    const body = req.body || {};
+    const task = await patchTask(workspace, req.params.id, body, body.expectedRevision);
     res.json({ task });
   } catch (err) {
-    res.status(400).json({ error: err.message });
+    res.status(/since you loaded it/i.test(err.message) ? 409 : 400).json({ error: err.message });
   }
 });
 
@@ -756,7 +770,7 @@ app.post("/api/tasks/:id/status", async (req, res) => {
   try {
     const settings = await loadSettings();
     const workspace = await ensureWorkspace(settings.workspace);
-    const task = await setTaskStatus(workspace, req.params.id, req.body?.status, req.body || {});
+    const task = await setTaskStatus(workspace, req.params.id, req.body?.status, {}, { source: "user" });
     res.json({ task });
   } catch (err) {
     res.status(400).json({ error: err.message });
@@ -769,18 +783,15 @@ app.post("/api/tasks/:id/verify", async (req, res) => {
     const workspace = await ensureWorkspace(settings.workspace);
     const task = await getTask(workspace, req.params.id);
     if (!task) return res.status(404).json({ error: "Task not found." });
-    await setTaskStatus(workspace, task.id, "verifying");
+    await setTaskStatus(workspace, task.id, "verifying", {}, { source: "harness" });
     const report = await runVerification(workspace, {
       checks: task.verification?.checks || [],
       settings,
       allowed: settings.commands?.mode === "allow",
+      task,
     });
-    const next = report.failed.length
-      ? "blocked"
-      : report.passed.length
-        ? "review"
-        : "blocked";
-    const updated = await setTaskStatus(workspace, task.id, next, { verificationReport: report });
+    const next = report.verdict === "passed" ? "review" : "blocked";
+    const updated = await setTaskStatus(workspace, task.id, next, { verificationReport: report }, { source: "harness" });
     res.json({ task: updated, report });
   } catch (err) {
     res.status(400).json({ error: err.message });
@@ -788,14 +799,30 @@ app.post("/api/tasks/:id/verify", async (req, res) => {
 });
 
 app.post("/api/tasks/:id/run", async (req, res) => {
+  let pre = null;
+  try {
+    const settings = await loadSettings();
+    const agents = await loadAgents();
+    const workspace = await ensureWorkspace(settings.workspace);
+    const task = await getTask(workspace, req.params.id);
+    if (!task) throw Object.assign(new Error("Task not found."), { status: 404 });
+    canRunTask(task);
+    if (isTaskRunning(task.id)) throw Object.assign(new Error("This task already has a run in progress."), { status: 409 });
+    pre = { settings, agents, workspace };
+  } catch (err) {
+    if (!res.headersSent) {
+      return res.status(err.status || 409).json({ error: err.message });
+    }
+    return;
+  }
   res.setHeader("Content-Type", "text/event-stream");
   res.setHeader("Cache-Control", "no-cache");
   res.setHeader("Connection", "keep-alive");
   const cancel = cancelOnDisconnect(req);
   try {
-    const settings = await loadSettings();
-    const agents = await loadAgents();
-    const workspace = await ensureWorkspace(settings.workspace);
+    const settings = pre.settings;
+    const agents = pre.agents;
+    const workspace = pre.workspace;
     const rules = await loadRules(workspace);
     let mcp = { tools: [], map: new Map() };
     try {
@@ -1563,6 +1590,20 @@ async function settleCheck(ctx) {
   }
 }
 
+async function* streamTurn(provider, opts) {
+  const turnSignal = opts.signal
+    ? AbortSignal.any([opts.signal, AbortSignal.timeout(600000)])
+    : AbortSignal.timeout(600000);
+  try {
+    for await (const event of streamChat(provider, { ...opts, signal: turnSignal })) yield event;
+  } catch (err) {
+    if (err?.name === "AbortError" && !opts.signal?.aborted) {
+      throw new Error("The agent turn timed out after 10 minutes.");
+    }
+    throw err;
+  }
+}
+
 async function runAgentLoop({ settings, agents, agent, provider, model, temperature, messages, workspace, tools, allowPass, emit, mode = "act", run, rules, mcp, leaseTask, signal }) {
   const convo = [...messages];
   const handoff = new Set(delegationTargets(agent, agents, messages).map((item) => item.name.toLowerCase()));
@@ -1585,7 +1626,7 @@ async function runAgentLoop({ settings, agents, agent, provider, model, temperat
     };
 
     let toolCalls = null;
-    for await (const event of streamChat(provider, {
+    for await (const event of streamTurn(provider, {
       model,
       messages: convo,
       temperature,
@@ -1660,6 +1701,7 @@ async function runAgentLoop({ settings, agents, agent, provider, model, temperat
               const outcome = await runTool(workspace, call.function.name, call.function.arguments, {
                 mode,
                 run,
+                settings,
                 search: settings.search,
                 agent,
                 emit,
@@ -1766,6 +1808,10 @@ function mountUi() {
 export function startServer(port = Number(process.env.PORT || 8787)) {
   mountUi();
   apiToken();
+  loadSettings()
+    .then((settings) => ensureWorkspace(settings.workspace))
+    .then((workspace) => recoverInterrupted(workspace))
+    .catch(() => {});
   return new Promise((resolve, reject) => {
   const server = app.listen(port, "127.0.0.1", () => {
       const address = server.address();

@@ -3,10 +3,41 @@ import { Terminal } from "xterm";
 import { FitAddon } from "xterm-addon-fit";
 import "xterm/css/xterm.css";
 import { useApp } from "../store.jsx";
+import { usePanes } from "../panes.jsx";
 import { api, streamUrl } from "../api.js";
 import { readEditorProblems, subscribeEditorProblems } from "../editorProblems.js";
 import PanelIcon from "./PanelIcon.jsx";
 import FieldSelect from "./FieldSelect.jsx";
+
+function termTheme() {
+  const css = getComputedStyle(document.documentElement);
+  const pick = (name, fallback) => css.getPropertyValue(name).trim() || fallback;
+  const light = document.documentElement.dataset.theme === "light";
+  return {
+    background: pick("--inset", light ? "#fffdf8" : "#0c0b0a"),
+    foreground: pick("--ink", light ? "#2a241c" : "#ece7dc"),
+    cursor: pick("--amber", light ? "#b67820" : "#f4b860"),
+    cursorAccent: light ? "#fffdf8" : "#10100e",
+    selectionBackground: light ? "#ead7b4" : "#3d3424",
+    selectionForeground: pick("--ink", light ? "#2a241c" : "#ece7dc"),
+    black: light ? "#2a241c" : "#1c1b19",
+    red: "#c45c4a",
+    green: light ? "#3f7d46" : "#8fbf7f",
+    yellow: light ? "#8d5e12" : "#f4b860",
+    blue: light ? "#3d6f8f" : "#7eb6d6",
+    magenta: light ? "#8d4d73" : "#d7a0c4",
+    cyan: light ? "#2f7a78" : "#7ec8c8",
+    white: light ? "#f7f1e7" : "#ece7dc",
+    brightBlack: pick("--muted", "#8d8476"),
+    brightRed: "#e07a5f",
+    brightGreen: light ? "#4e9a58" : "#a5d49a",
+    brightYellow: light ? "#b67820" : "#ffd18a",
+    brightBlue: light ? "#4f86ab" : "#a9d2ea",
+    brightMagenta: light ? "#b06a96" : "#e7c0d8",
+    brightCyan: light ? "#3d9894" : "#b5e4e0",
+    brightWhite: light ? "#2a241c" : "#fffaf3",
+  };
+}
 
 function ShellPane({ commands, decideCommand, setCommandMode, settings, termLog }) {
   const [shells, setShells] = useState([]);
@@ -16,9 +47,14 @@ function ShellPane({ commands, decideCommand, setCommandMode, settings, termLog 
   const [log, setLog] = useState("");
   const [line, setLine] = useState("");
   const [jobs, setJobs] = useState([]);
+  const [epoch, setEpoch] = useState(0);
   const host = useRef(null);
   const termRef = useRef(null);
+  const logRef = useRef(null);
+  const inputRef = useRef(null);
   const pending = useRef("");
+  const history = useRef([]);
+  const cursor = useRef(-1);
 
   useEffect(() => {
     let gone = false;
@@ -64,7 +100,7 @@ function ShellPane({ commands, decideCommand, setCommandMode, settings, termLog 
           if (data.pty) {
             if (termRef.current) termRef.current.write(payload.text);
             else pending.current += payload.text;
-          } else setLog((prev) => (prev + payload.text).slice(-20000));
+          } else setLog((prev) => (prev + String(payload.text).replace(/\r/g, "")).slice(-20000));
         } catch {
           /* ignore a bad frame */
         }
@@ -77,20 +113,24 @@ function ShellPane({ commands, decideCommand, setCommandMode, settings, termLog 
       source?.close();
       if (opened) api.closeShell(opened).catch(() => {});
     };
-  }, [kind]);
+  }, [kind, epoch]);
 
   useEffect(() => {
     if (!pty || !host.current) return undefined;
     const term = new Terminal({
       cursorBlink: true,
-      fontFamily: "Geist Mono, ui-monospace, monospace",
+      cursorStyle: "bar",
+      fontFamily: "Geist Mono, Cascadia Mono, Consolas, ui-monospace, monospace",
       fontSize: 13,
-      theme: { background: "#10100e", foreground: "#ece7dc", cursor: "#f4b860" },
+      lineHeight: 1.25,
+      scrollback: 5000,
+      theme: termTheme(),
     });
     const fit = new FitAddon();
     term.loadAddon(fit);
     term.open(host.current);
     fit.fit();
+    term.focus();
     termRef.current = term;
     if (pending.current) {
       term.write(pending.current);
@@ -104,15 +144,72 @@ function ShellPane({ commands, decideCommand, setCommandMode, settings, termLog 
     const onData = term.onData((data) => {
       if (session) api.shellInput(session, data).catch(() => {});
     });
+    term.attachCustomKeyEventHandler((event) => {
+      if (event.type !== "keydown") return true;
+      const meta = event.ctrlKey || event.metaKey;
+      if (meta && event.key.toLowerCase() === "c" && term.hasSelection()) {
+        navigator.clipboard.writeText(term.getSelection()).catch(() => {});
+        return false;
+      }
+      return true;
+    });
+    const themeWatch = new MutationObserver(() => {
+      term.options.theme = termTheme();
+    });
+    themeWatch.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
     const observer = new ResizeObserver(sendSize);
     observer.observe(host.current);
     return () => {
+      themeWatch.disconnect();
       observer.disconnect();
       onData.dispose();
       term.dispose();
       termRef.current = null;
     };
   }, [pty, session]);
+
+  useEffect(() => {
+    const node = logRef.current;
+    if (node) node.scrollTop = node.scrollHeight;
+  }, [log, termLog]);
+
+  useEffect(() => {
+    if (!pty && session) inputRef.current?.focus();
+  }, [pty, session]);
+
+  function recall(event) {
+    if (event.key === "l" && (event.ctrlKey || event.metaKey)) {
+      event.preventDefault();
+      setLog("");
+      return;
+    }
+    if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+    event.preventDefault();
+    const list = history.current;
+    if (!list.length) return;
+    const next = event.key === "ArrowUp"
+      ? Math.max(0, cursor.current < 0 ? list.length - 1 : cursor.current - 1)
+      : Math.min(list.length, cursor.current + 1);
+    cursor.current = next;
+    setLine(list[next] || "");
+  }
+
+  function submitLine(event) {
+    event.preventDefault();
+    const next = line.trim();
+    setLine("");
+    cursor.current = -1;
+    if (!next) return;
+    history.current = [...history.current, next].slice(-80);
+    if (/^(cls|clear|clear-host)$/i.test(next)) {
+      setLog("");
+      return;
+    }
+    setLog((prev) => `${prev}> ${next}\n`);
+    if (session) api.shellInput(session, next).catch((err) => setLog((prev) => `${prev}${err.message}\n`));
+  }
+
+  const transcript = [termLog.trim(), log.trim()].filter(Boolean).join("\n");
 
   return (
     <div className="term">
@@ -123,6 +220,10 @@ function ShellPane({ commands, decideCommand, setCommandMode, settings, termLog 
           options={(shells.length ? shells : [{ id: "powershell", label: "PowerShell" }]).map((item) => ({ value: item.id, label: item.label }))}
           onChange={setKind}
         />
+        <span className="term-tools">
+          <button type="button" className="ghost slim" onClick={() => setLog("")}>Clear</button>
+          <button type="button" className="ghost slim" onClick={() => setEpoch((value) => value + 1)}>Restart</button>
+        </span>
       </div>
       {commands.filter((item) => item.status === "waiting").slice(0, 1).map((item) => (
         <div className="cmd-wait" key={item.id}>
@@ -155,18 +256,19 @@ function ShellPane({ commands, decideCommand, setCommandMode, settings, termLog 
           ))}
         </div>
       )}
-      {pty ? <div className="term-host" ref={host} /> : <pre className="term-log">{log || termLog}</pre>}
-      {!pty && <form
-        className="term-prompt"
-        onSubmit={(event) => {
-          event.preventDefault();
-          const next = line;
-          setLine("");
-          if (session) api.shellInput(session, next).catch(() => {});
-        }}
-      >
+      {pty ? <div className="term-host" ref={host} /> : <pre className="term-log term-out" ref={logRef}>{transcript || "The shell is starting."}</pre>}
+      {!pty && <form className="term-prompt" onSubmit={submitLine}>
         <span aria-hidden="true">❯</span>
-        <input value={line} onChange={(event) => setLine(event.target.value)} placeholder="Type a command" aria-label="Terminal command" />
+        <input
+          ref={inputRef}
+          value={line}
+          onChange={(event) => { cursor.current = -1; setLine(event.target.value); }}
+          onKeyDown={recall}
+          placeholder="Type a command"
+          aria-label="Terminal command"
+          spellCheck="false"
+          autoCapitalize="off"
+        />
       </form>}
     </div>
   );
@@ -259,6 +361,7 @@ function CheckoutList({ checkouts, agents, activity, onOpen }) {
 }
 
 export default function StudioDock() {
+  const panes = usePanes();
   const {
     dock,
     setDock,
@@ -373,6 +476,11 @@ export default function StudioDock() {
   useEffect(() => {
     if (dock === "review") refreshRuns();
   }, [dock]);
+
+  useEffect(() => {
+    if (dock !== "term" || !panes || panes.sizes.dock >= 300) return;
+    panes.set("dock", 380);
+  }, [dock, panes]);
 
   useEffect(() => {
     const stop = subscribeEditorProblems(() => {

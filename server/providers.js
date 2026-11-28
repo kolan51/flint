@@ -1,3 +1,5 @@
+import { isLocalProvider } from "./modelRouter.js";
+
 function trimSlash(url) {
   return String(url || "").replace(/\/+$/, "");
 }
@@ -24,7 +26,11 @@ export function getProvider(settings, id) {
   const key = id || settings.activeProvider;
   const provider = settings.providers?.[key];
   if (!provider) throw new Error("Add a model in Models first.");
-  return { ...provider, id: key, baseUrl: trimSlash(provider.baseUrl) };
+  const clean = { ...provider, id: key, baseUrl: trimSlash(provider.baseUrl) };
+  if (settings?.routing?.mode === "local_only" && !isLocalProvider(clean)) {
+    throw new Error("Local only is on. That provider uses a remote address.");
+  }
+  return clean;
 }
 
 export function modelsEndpoint(provider) {

@@ -211,6 +211,7 @@
     .glyph.x::before { transform: rotate(45deg); }
     .glyph.x::after { transform: rotate(-45deg); }
     .fbody { display: grid; grid-template-columns: minmax(0, 200px) minmax(0, 1fr) minmax(0, 280px); min-height: 0; }
+    .fbody > .fside, .fbody > .feditor, .fbody > .fchat { min-width: 0; min-height: 0; }
     .flint.side-off .fbody { grid-template-columns: minmax(0, 1fr) 300px; }
     .flint.side-off .fside { display: none; }
     .flint.chat-only .fbody { grid-template-columns: minmax(0, 1fr); }
@@ -338,7 +339,7 @@
     .flines { margin: 0; padding: 18px 20px 28px 16px; white-space: pre; }
     .fcode .kw { color: #f4b860; }
     .fcode .cm { color: #6d6456; }
-    .fmsgs { flex: 1; min-height: 0; overflow: hidden; padding: 12px 12px 8px; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+    .fmsgs { flex: 1; min-height: 0; overflow: auto; padding: 12px 12px 8px; display: flex; flex-direction: column; align-items: stretch; gap: 8px; }
     .fbubble { max-width: 100%; padding: 10px 14px; border-radius: 18px; line-height: 1.45; font-size: 13px; box-sizing: border-box; flex: 0 0 auto; }
     .fbubble.you { align-self: flex-end; max-width: 92%; background: #1c1b19; }
     .fbubble.agent {
@@ -448,7 +449,13 @@
     }
     .keys { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 14px; color: var(--dim); font-size: 15px; }
     .keys span { display: inline-flex; align-items: center; gap: 6px; }
-    .flint.mini { height: 480px; margin-top: 28px; grid-template-rows: 52px minmax(0, 1fr); }
+    .flint.mini { height: 520px; margin-top: 28px; grid-template-rows: 52px minmax(0, 1fr); }
+    .flint.mini .fbody.send-job { grid-template-columns: 156px minmax(0, 0.7fr) minmax(320px, 1.15fr); }
+    .send-job .frow-crew { align-items: center; padding: 7px 0; }
+    .send-job .frow-crew em { white-space: normal; }
+    .send-job .ffile-chip { margin-top: 0; flex: none; }
+    .send-job .fcmd { margin-top: 4px; }
+    .send-job .fbubble.you { align-self: flex-end; }
     .flint.mini.boot { grid-template-rows: 1fr; }
     .flint.mini.side-off .fbody { grid-template-columns: minmax(0, 1fr) 280px; }
     .flint.mini.chat-only .fbody { grid-template-columns: minmax(0, 1fr); }

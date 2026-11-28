@@ -18,7 +18,7 @@
     "dev:server": "node --watch server/index.js",
     "build": "vite build",
     "start": "node server/index.js",
-    "test": "node --test server/gaps.test.js",
+    "test": "node --test server/*.test.js",
     "bench": "node benchmarks/run.mjs",
     "pack": "vite build && electron-builder --win"
   },
@@ -26,6 +26,7 @@
     "@monaco-editor/react": "^4.7.0",
     "cors": "^2.8.5",
     "express": "^4.21.2",
+    "node-pty": "^1.1.0",
     "pyright": "^1.1.414",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
@@ -59,7 +60,8 @@
       "package.json",
       "node_modules/pyright/**",
       "node_modules/typescript/**",
-      "node_modules/typescript-language-server/**"
+      "node_modules/typescript-language-server/**",
+      "node_modules/node-pty/**"
     ],
     "extraResources": [
       {
@@ -74,7 +76,8 @@
       "dist/**",
       "node_modules/pyright/**",
       "node_modules/typescript/**",
-      "node_modules/typescript-language-server/**"
+      "node_modules/typescript-language-server/**",
+      "node_modules/node-pty/**"
     ],
     "win": {
       "target": "nsis",
