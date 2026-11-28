@@ -96,8 +96,8 @@ async function ensureApi() {
     if (!app.isPackaged) console.log("Flint API already running");
     return;
   }
-  // Dev uses system Node so the real console (node-pty) matches the binary that was installed.
-  // Electron's own Node cannot load that native module.
+  // Dev runs the API in system Node. The packaged app runs it in this process.
+  // node-pty's shipped binary loads here, so the installer does not compile it.
   if (!app.isPackaged) {
     apiChild = spawn(process.env.FLINT_NODE || "node", ["server/index.js"], {
       cwd: path.join(here, ".."),

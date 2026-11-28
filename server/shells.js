@@ -98,7 +98,8 @@ async function loadPty() {
   try {
     const mod = await import("node-pty");
     ptyModule = mod.default || mod;
-  } catch {
+  } catch (err) {
+    console.error(`Native console did not load: ${err?.message || err}`);
     ptyModule = null;
   }
   return ptyModule;

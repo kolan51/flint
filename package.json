@@ -20,7 +20,7 @@
     "start": "node server/index.js",
     "test": "node --test server/*.test.js",
     "bench": "node benchmarks/run.mjs",
-    "pack": "vite build && electron-builder --win"
+    "pack": "vite build && node scripts/check-console.mjs && electron-builder --win"
   },
   "dependencies": {
     "@monaco-editor/react": "^4.7.0",
@@ -49,6 +49,7 @@
   "build": {
     "appId": "dev.flint.desktop",
     "productName": "Flint",
+    "npmRebuild": false,
     "directories": {
       "output": "release"
     },
